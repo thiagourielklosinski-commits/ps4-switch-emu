@@ -68,6 +68,8 @@ jobs:
       - name: Fix executable bits in vendored toolchain
         run: |
           find vendor/DolphinPS4/toolchain scripts -type f -name '*.sh' -exec chmod +x {} +
+          # Git checkouts may lose executable mode on the vendored PS4 compiler wrappers.
+          find vendor/DolphinPS4/toolchain/bin -maxdepth 1 -type f -exec chmod u+x {} +
           chmod +x docker/run.sh
 
       - name: Build PS4 toolchain sysroot
