@@ -1,0 +1,99 @@
+name: Build PS4 Switch Emu PKG
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version (test: 00.01; release: 0.1.0)"
+        required: true
+        default: "00.01"
+        type: string
+      build_pro:
+        description: "Also build the experimental PS4 Pro package"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ps4-switch-emu-pkg
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # GitHub-hosted runners have limited disk/RAM. A self-hosted x86_64 Linux
+    # runner with Docker, >=16 GB RAM and >=30 GB free disk is recommended.
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      JOBS: "2"
+      EDENPS4_LOCAL: "1"
+      VERSION: ${{ inputs.version }}
+      PRO: ${{ inputs.build_pro && '1' || '0' }}
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet
+          sudo apt-get clean
+          docker system prune -af || true
+          df -h /
+
+      - name: Checkout source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Verify submodules
+        run: |
+          git submodule status --recursive
+          test -f eden/CMakeLists.txt
+          test -d vendor/DolphinPS4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends docker.io ca-certificates
+          sudo systemctl start docker
+          docker version
+
+      - name: Build PS4 toolchain sysroot
+        run: docker/run.sh scripts/setup-toolchain.sh
+
+      - name: Build Mesa RADV for PS4
+        run: docker/run.sh scripts/build-mesa.sh
+
+      - name: Build Eden for PS4
+        run: docker/run.sh scripts/build-eden.sh all
+
+      - name: Package fake-PKG
+        run: |
+          if [ "$PRO" = "1" ]; then
+            docker/run.sh env PRO=1 scripts/package-eden.sh "$VERSION"
+          else
+            docker/run.sh scripts/package-eden.sh "$VERSION"
+          fi
+          find out -type f -name '*.pkg' -print
+          test -n "$(find out -type f -name '*.pkg' -print -quit)"
+
+      - name: Upload installable PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps4-switch-emu-pkg-${{ inputs.version }}
+          path: out/**/*.pkg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps4-switch-emu-build-diagnostics
+          path: |
+            out/
+          if-no-files-found: ignore
+          retention-days: 7
