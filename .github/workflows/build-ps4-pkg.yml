@@ -1,6 +1,10 @@
 name: Build PS4 Switch Emu PKG
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-ps4-pkg.yml"
   workflow_dispatch:
     inputs:
       version:
@@ -60,6 +64,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends docker.io ca-certificates
           sudo systemctl start docker
           docker version
+
+      - name: Fix executable bits in vendored toolchain
+        run: |
+          find vendor/DolphinPS4/toolchain scripts -type f -name '*.sh' -exec chmod +x {} +
+          chmod +x docker/run.sh
 
       - name: Build PS4 toolchain sysroot
         run: docker/run.sh scripts/setup-toolchain.sh
